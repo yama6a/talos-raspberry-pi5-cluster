@@ -48,7 +48,7 @@ Config lives in three files. No script hardcodes a value.
 |---|---|---|
 | `versions.env` | yes | the Talos image release and the Kubernetes version. Renovate bumps both |
 | `inventory.yaml` | no, copy `inventory.example.yaml` | one entry per node: role, hardware type, image source |
-| `.env` | no, copy `.env.example` | cluster name, VIP, sizing, hooks, registry auth |
+| `.env` | no, copy `.env.example` | cluster name, VIP, gateway and DNS servers, sizing, hooks, registry auth |
 
 ## Hardware
 
@@ -101,7 +101,7 @@ make build-eeprom-card
 
 # 2. Configure
 cp inventory.example.yaml inventory.yaml   # one entry per node
-cp .env.example .env                       # cluster name, VIP, sizing, GHCR auth
+cp .env.example .env                       # cluster name, VIP, gateway, DNS, sizing, GHCR auth
 
 # 3. Flash each SSD over a USB adapter, then boot the nodes into maintenance mode
 make flash-talos-nvme                      # once per drive

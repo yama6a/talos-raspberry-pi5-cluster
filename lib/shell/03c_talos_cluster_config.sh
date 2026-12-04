@@ -36,7 +36,10 @@ REAPPLY=false # set by parse_args
 JOIN_ONE=""
 TARGETS=()
 REGISTRIES_BLOCK="" # set by build_registries_block
+RESOLVER_BLOCK=""   # set by build_resolver_block
 PROXY_ENABLED=true  # set by parse_args, the inverse of PROXY_DISABLED
+# Set by detect_links: the link that holds each node's inventory IP, and that address's prefix length.
+declare -A NODE_LINK NODE_PREFIX
 
 # ---- functions ----
 
@@ -71,7 +74,7 @@ print_plan() {
   local h
   echo "Scratch:  ${TALOS_SCRATCH}   (render files, removed by the OS)"
   echo "== Talos cluster setup (talosctl ${TALOSCTL_VERSION}, dockerized) =="
-  echo "Cluster:  ${CLUSTER}     VIP: ${VIP}     NIC: ${IFACE}     k8s: ${KVER}     EPHEMERAL cap: ${EPHEMERAL}"
+  echo "Cluster:  ${CLUSTER}     VIP: ${VIP}     gateway: ${NODE_GATEWAY}     k8s: ${KVER}     EPHEMERAL cap: ${EPHEMERAL}"
   for h in "${TARGETS[@]}"; do
     printf '  %-12s %-16s %-13s %-16s %s\n' "$h" "${NODE_IP[$h]}" "${NODE_ROLE[$h]}" "${NODE_TYPE[$h]}" "${NODE_INSTALL_DISK[$h]}"
   done
@@ -103,6 +106,53 @@ password: ${GITHUB_GHCR_PULL_TOKEN_SECRET}
 EOF
   )"
   echo "   ${GHCR_SERVER} auth from GITHUB_GHCR_PULL_TOKEN_SECRET goes into every node's machine config."
+}
+
+# DHCP no longer runs once a link has static config, so the DNS servers are set here. A ResolverConfig document,
+# merged into the one gen config emits, appended to both role patches.
+build_resolver_block() {
+  local ns
+  [ -n "${NODE_GATEWAY}" ] || die "NODE_GATEWAY is empty in .env. Set it to your router's IP, see .env.example"
+  [ -n "${NODE_NAMESERVERS}" ] || die "NODE_NAMESERVERS is empty in .env. Set it to your DNS servers, see .env.example"
+  RESOLVER_BLOCK="$(
+    printf '%s\n' '---' 'apiVersion: v1alpha1' 'kind: ResolverConfig' 'nameservers:'
+    for ns in ${NODE_NAMESERVERS}; do printf '  - address: %s\n' "$ns"; done
+  )"
+}
+
+# Reads the link that holds each node's inventory IP, and its prefix length, from the node itself. Link names
+# differ by hardware (end0 on a Pi 5, eno1 on a ThinkCentre), so a hardcoded name would cut a node off.
+# The match is on the exact IP, so the VIP that a control-plane node may hold never counts.
+# $1: --insecure for nodes in maintenance mode, nothing for running nodes.
+detect_links() {
+  local host ip found
+  say "detecting the link that holds each node's IP"
+  for host in "${TARGETS[@]}"; do
+    ip="${NODE_IP[$host]}"
+    found="$(talosctl -e "$ip" -n "$ip" get addresses -o yaml "$@" 2> /dev/null \
+      | yq -r "select(.spec.address // \"\" | test(\"^${ip//./\\.}/\")) | .spec.linkName + \" \" + (.spec.address | sub(\".*/\"; \"\"))" \
+      | head -1)"
+    [ -n "$found" ] || die "${host} holds no address ${ip}, so its link is unknown. Check that the router hands out ${ip} to ${host}"
+    NODE_LINK[$host]="${found% *}"
+    NODE_PREFIX[$host]="${found#* }"
+    printf '   %-12s %-16s %s/%s\n' "$host" "${NODE_LINK[$host]}" "$ip" "${NODE_PREFIX[$host]}"
+    write_network_patch "$host"
+  done
+}
+
+# Static address and default route on the detected link. A link that loses carrier keeps its address, so a
+# bounced link or a router restart no longer drops the node off the LAN until DHCP answers again.
+# Control-plane nodes also carry the VIP on that link.
+write_network_patch() {
+  local host="$1" link="${NODE_LINK[$1]}"
+  {
+    printf '%s\n' '---' 'apiVersion: v1alpha1' 'kind: LinkConfig' "name: ${link}" 'addresses:'
+    printf '  - address: %s/%s\n' "${NODE_IP[$host]}" "${NODE_PREFIX[$host]}"
+    printf '%s\n' 'routes:' "  - gateway: ${NODE_GATEWAY}"
+    if [ "${NODE_ROLE[$host]}" = controlplane ]; then
+      printf '%s\n' '---' 'apiVersion: v1alpha1' 'kind: Layer2VIPConfig' "name: ${VIP}" "link: ${link}"
+    fi
+  } > "${TALOS_SCRATCH}/net-${host}.yaml"
 }
 
 # The cluster PKI: generated once and never rotated, so the cluster identity survives every re-run.
@@ -190,12 +240,6 @@ write_control_plane_patch() {
   cat > "${TALOS_SCRATCH}/cp-patch.yaml" << EOF
 machine:
 $(kubelet_block)
-  network:
-    interfaces:
-      - interface: ${IFACE}
-        dhcp: true
-        vip:
-          ip: ${VIP}
 cluster:
   # At the defaults, a cold boot saturates the one NVMe, etcd fsyncs stall past a second, and followers call
   # needless elections that lag every watch. Raised 5x, election still 10x heartbeat.
@@ -298,12 +342,12 @@ configuration:
         - group: events.k8s.io
           resources: [events]
     - level: Metadata # never Request or RequestResponse: those log Secret and ConfigMap contents
+${RESOLVER_BLOCK}
 ${REGISTRIES_BLOCK}
 EOF
 }
 
-# Kubelet mounts, image GC age and KubePrism only. No interfaces block: a worker carries no VIP, and its NIC
-# name depends on the firmware.
+# Kubelet mounts, image GC age, KubePrism and DNS only. The link config is per node, in write_network_patch.
 write_worker_patch() {
   [ "${#WORKER_HOSTS[@]}" -gt 0 ] || return 0
   cat > "${TALOS_SCRATCH}/worker-patch.yaml" << EOF
@@ -317,6 +361,7 @@ kind: KubeletConfig
 apiVersion: v1alpha1
 kind: KubePrismConfig
 port: 7445
+${RESOLVER_BLOCK}
 ${REGISTRIES_BLOCK}
 EOF
 }
@@ -456,6 +501,7 @@ apply_to() {
   talosctl apply-config -e "${ip}" -n "${ip}" -f "$base" \
     -p @"$rpatch" \
     -p @/scratch/volumes.yaml \
+    -p @"/scratch/net-${host}.yaml" \
     "${hpatch[@]}" \
     -p "$ipatch" \
     -p "$lpatch" \
@@ -540,6 +586,7 @@ mkdir -p "${OUTDIR}"
 parse_args "$@"
 print_plan
 build_registries_block
+build_resolver_block
 
 ensure_secrets_bundle
 render_base_configs
@@ -552,10 +599,12 @@ write_rpi5_patch
 if [ "$REAPPLY" = true ]; then
   assert_kubernetes_version
   assert_nodes_running
+  detect_links
   confirm_reapply
 else
   wait_for_maintenance
   report_hardware # reads over the insecure API, which a running node refuses
+  detect_links --insecure
 fi
 
 apply_configs

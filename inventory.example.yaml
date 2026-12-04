@@ -1,8 +1,9 @@
 # Every node in the cluster. Copy and edit:  cp inventory.example.yaml inventory.yaml
-# The IPs and hostnames below are fake. Reserve each IP in your router. Versions live in versions.env.
+# The IPs and hostnames below are fake. Reserve each IP in your router, for the first boot.
+# Versions live in versions.env.
 #
 #   host             REQUIRED: the Kubernetes node name
-#   ip               REQUIRED: the reserved IP. 03c applies config to it
+#   ip               REQUIRED: the reserved IP. 03c applies config to it and sets it statically on its link
 #   role             REQUIRED: controlplane | worker. Control-plane nodes carry the VIP, etcd and the apiserver
 #   type             REQUIRED: the hardware, stamped as node.kubernetes.io/instance-type
 #   imageSource      REQUIRED: github-release | image-factory. Where the raw image and the installer come from

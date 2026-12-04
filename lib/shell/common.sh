@@ -36,9 +36,11 @@ source "$ENV_FILE"
 : "${FORCE_DELETE_SKIP:=}"
 : "${REBALANCE_SKIP_NAMESPACES:=}"
 : "${REBALANCE_PVC_NAMESPACES:=}"
+: "${NODE_GATEWAY:=}"
+: "${NODE_NAMESERVERS:=}"
 
 # Fixed by the hardware, not per deployment, so not in .env.
-EXPECT_NIC="end0"                                     # the Pi 5 wired NIC. The VIP binds to it
+EXPECT_NIC="end0"                                     # the Pi 5 wired NIC
 RPI5_RINGS_RX=8192                                    # the Pi 5 NIC's receive ring maximum
 RPI5_RINGS_TX=4096                                    # the Pi 5 NIC's transmit ring maximum
 RPI5_WATCHDOG_DEVICE="/dev/watchdog0"                 # the Pi 5 SoC watchdog

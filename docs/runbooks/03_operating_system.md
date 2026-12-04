@@ -35,6 +35,8 @@ The pick selects the image, not the drive, so one run covers every drive of the 
 
 3. Pick the VIP: an unused IP inside the subnet and outside the DHCP pool. Do not reserve it in the router. Set it
    as `CLUSTER_VIP` in `.env`.
+4. Set `NODE_GATEWAY` to the router's IP and `NODE_NAMESERVERS` to your DNS servers in `.env`. `03c` sets both
+   statically on every node, together with the reserved IP.
 
 ## Verify the boot
 
@@ -79,6 +81,13 @@ Gotchas:
   `make upgrade-k8s` first. The config carries that version, so a reapply would upgrade every node at once.
 - The first apply of the Pi 5 NIC config restarts `end0` on each Pi, and `end0` carries the VIP. Apply it one
   control-plane node at a time, as below.
+- The first apply of the static link config moves a node from DHCP to a static address on the same IP. Apply it
+  one node at a time, and check that the node answers before the next:
+
+  ```bash
+  make reapply-talos-config NODE=<host>
+  make talosctl -- -n <ip> get addresses     # <ip>/<prefix> on the same link as before
+  ```
 - Without `NODE`, `make reapply-talos-config` applies to every node back to back. A change to an apiserver
   setting then restarts all three apiservers at once. Pass one control-plane node at a time, and wait until its
   pod is Ready:

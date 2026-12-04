@@ -58,8 +58,8 @@ What the image carries that this cluster depends on:
   `fstrim`.
 - Built-in drivers that the NIC fix and a storage layer need: the Pi 5 watchdog, NVMe over PCIe, the `macb` NIC and
   RP1 bring-up. Also `INET_DIAG_DESTROY`, which lets `nic-keeper` close sockets with `ss -K`.
-- WiFi and Bluetooth off in the device tree. The VIP still binds to `end0` by name, so it can never land on a
-  wireless link.
+- WiFi and Bluetooth off in the device tree. The VIP binds to the link that holds the node's IP, so it never
+  lands on a wireless link.
 
 ## Versions
 
@@ -85,7 +85,15 @@ are comments in `lib/shell/03c_talos_cluster_config.sh`. The decisions that shap
   that replaces both. One switch drives both keys, because Flannel does not replace kube-proxy. The choice is
   fixed at bootstrap.
 - **The VIP floats between control-plane nodes.** Talos claims it over ARP, so it must sit outside the DHCP pool
-  and cannot be reserved to a MAC. `03c` binds it to `end0`, the Pi NIC.
+  and cannot be reserved to a MAC. `03c` binds it to the link that holds each control-plane node's IP.
+- **Every node has a static address.** On a link bounce, a DHCP node drops its address until the router answers
+  again. When the router restarts too, that takes minutes. Two of the three etcd members then lose each other,
+  and the apiserver stops.
+  - `03c` reads the link name and prefix length from the node's live address for its inventory IP. Link names
+    differ by hardware, such as `end0` on a Pi 5 and `eno1` on an x86 node, so none is hardcoded.
+  - DHCP stops on that link, so the gateway and DNS servers come from `NODE_GATEWAY` and `NODE_NAMESERVERS` in
+    `.env`. Time servers that the router handed out by DHCP no longer apply, and Talos uses its default.
+  - The router reservation still gives each node its IP in maintenance mode, before the first apply.
 - **etcd timeouts are 5x the defaults.** etcd shares one disk with storage and databases. During a cold boot its
   fsyncs stall past the default election window and trigger a burst of leader elections. The cost is about 5s
   instead of 1s failover when a leader really is gone.
