@@ -167,7 +167,7 @@ network-heavy CNI rollout.
 | silent TSO/GSO transmit-ring hang | offloads off, receive and transmit rings at the NIC maximum (`EthernetConfig`) | `03c`, machine config |
 | full node hang | hardware watchdog reboots the node (`WatchdogTimerConfig`) | `03c`, machine config |
 | Energy Efficient Ethernet wakes the link too slowly | `ethtool --set-eee end0 eee off` | `nic-keeper` |
-| link up, but no traffic passes | a ping probe, then `ip link` down and up | `nic-keeper` |
+| link up, but no traffic passes | a ping to the gateway, then to up to 3 recently seen LAN neighbours, then `ip link` down and up | `nic-keeper` |
 | kubelet's API sockets hang after a link bounce | `ss -K` drops them so they reconnect | `nic-keeper` |
 
 The machine-config half, a patch `03c` adds for every node of type `rpi5`:
@@ -186,6 +186,8 @@ The runtime half, `nic-keeper`, one pod per Pi 5 node:
 | one agent for all three runtime fixes | one wedge triggers all three, so one loop beats three pods racing |
 | a runtime agent, not machine config | Talos has no `EthernetConfig` field for EEE, and wedge detection has to react |
 | a ping probe, not the carrier state | a wedged link keeps carrier up, so only traffic shows the wedge |
+| LAN neighbours as a second probe | a router restart takes the gateway away while the NIC works. An answer from a host in `ip neigh` proves the NIC sends and receives. A bounce would only drop the node's DHCP address |
+| neighbours, not a broadcast ping | Linux ignores pings to the broadcast address by default, so the other nodes would not answer |
 | `NET_ADMIN` and `NET_RAW`, not `privileged` | enough for `ethtool`, `ip link`, `ss -K` and `ping` |
 | applied by `03d`, not by a GitOps tool | it must run before the CNI. Nothing reconciles it |
 | `instance-type: rpi5` node selector | the wedge is Pi 5 only. `03c` stamps the label from the node's `type` in `inventory.yaml`, and that label key is one the kubelet may set |

@@ -130,6 +130,13 @@ A recovery in a pod's log looks like this:
 ... event=recovery link bounced + eee re-asserted; cooldown=60s
 ```
 
+A router restart logs this instead, and no bounce follows:
+
+```
+... event=gateway-down target=192.168.10.1 carrier=1, a LAN neighbour answers, so no bounce
+... event=gateway-recovered target=192.168.10.1
+```
+
 ## Upgrade Talos
 
 1. Merge the Renovate PR that bumps `TALOS_IMAGE_RELEASE`.

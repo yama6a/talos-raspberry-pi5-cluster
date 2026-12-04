@@ -27,9 +27,11 @@ data:
     # would additionally re-assert it on every probe cycle.
     EEE_REASSERT_EACH_CYCLE="false"
     PING_TIMEOUT=2                      # bounded < CHECK_INTERVAL
+    PEER_PROBES=3                       # recently seen LAN neighbours pinged when the gateway does not answer
 
     SS_KILL_OK=1
     count=0
+    gateway_down=0
 
     log() { ev="$1"; shift; printf '%s nic-keeper iface=%s event=%s %s\n' \
       "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$IFACE" "$ev" "$*"; }
@@ -51,6 +53,23 @@ data:
         SS_KILL_OK=0
         log ss-k-unsupported "kernel lacks CONFIG_INET_DIAG_DESTROY, socket-drop step disabled: ${out}"
       fi
+    }
+
+    # A router restart takes the gateway away while the NIC still works. Up to $PEER_PROBES hosts that the
+    # kernel saw recently on $IFACE get one ping each, in parallel. One answer proves the NIC sends and
+    # receives. Right after a bounce the neighbour table is empty, and then only the gateway counts.
+    peer_answers() {
+      peers="$(ip -4 neigh show dev "$IFACE" nud reachable nud stale nud delay nud probe 2>/dev/null \
+        | awk -v gw="$PING_TARGET" '$1 != gw {print $1}' | head -n "$PEER_PROBES")"
+      [ -n "$peers" ] || return 1
+      pids=""
+      for p in $peers; do
+        ping -c 1 -W "$PING_TIMEOUT" "$p" >/dev/null 2>&1 &
+        pids="$pids $!"
+      done
+      answered=1
+      for pid in $pids; do wait "$pid" && answered=0; done
+      return "$answered"
     }
 
     resolve_target() {
@@ -92,8 +111,14 @@ data:
       carrier="$(cat "/sys/class/net/$IFACE/carrier" 2>/dev/null || echo '?')"
       if ping -c 1 -W "$PING_TIMEOUT" "$PING_TARGET" >/dev/null 2>&1; then
         [ "$count" -ne 0 ] && log probe-recovered "carrier=$carrier after $count fail(s)"
+        [ "$gateway_down" -eq 1 ] && log gateway-recovered "target=$PING_TARGET"
         count=0
+        gateway_down=0
         [ "$EEE_REASSERT_EACH_CYCLE" = "true" ] && eee_off
+      elif peer_answers; then
+        [ "$gateway_down" -eq 0 ] && log gateway-down "target=$PING_TARGET carrier=$carrier, a LAN neighbour answers, so no bounce"
+        count=0
+        gateway_down=1
       else
         count=$((count + 1))
         log probe-fail "target=$PING_TARGET carrier=$carrier count=$count/$FAIL_THRESHOLD"
