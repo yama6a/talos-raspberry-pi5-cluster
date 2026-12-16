@@ -357,8 +357,8 @@ kind: TimeSyncConfig
 ntp:
   useNTS: true
   servers:
-    - time.cloudflare.com
     - nts.netnod.se
+    - time.cloudflare.com
     - ptbtime1.ptb.de
 EOF
 }
