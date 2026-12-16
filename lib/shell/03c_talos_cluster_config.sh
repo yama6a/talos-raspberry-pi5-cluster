@@ -347,6 +347,22 @@ filesystem:
 EOF
 }
 
+# Set here, so a node never syncs from the time servers the router hands out over DHCP.
+# useNTS needs hostnames, not IPs. NTS uses outbound TCP 4460, and Netnod answers on UDP 4123 instead of 123.
+write_time_sync_config() {
+  cat > "${TALOS_SCRATCH}/time-sync.yaml" << EOF
+---
+apiVersion: v1alpha1
+kind: TimeSyncConfig
+ntp:
+  useNTS: true
+  servers:
+    - nts.netnod.se
+    - time.cloudflare.com
+    - ptbtime1.ptb.de
+EOF
+}
+
 # The machine-config half of the Pi 5 `macb` NIC fix (siderolabs/sbc-raspberrypi #91). It lives here, not in a
 # `patch mc`, because every apply-config replaces the whole machine config. The why is in docs/03_operating_system.md.
 write_rpi5_patch() {
@@ -456,6 +472,7 @@ apply_to() {
   talosctl apply-config -e "${ip}" -n "${ip}" -f "$base" \
     -p @"$rpatch" \
     -p @/scratch/volumes.yaml \
+    -p @/scratch/time-sync.yaml \
     "${hpatch[@]}" \
     -p "$ipatch" \
     -p "$lpatch" \
@@ -547,6 +564,7 @@ set_talosconfig_endpoints
 write_control_plane_patch
 write_worker_patch
 write_volume_config
+write_time_sync_config
 write_rpi5_patch
 
 if [ "$REAPPLY" = true ]; then
