@@ -364,6 +364,21 @@ ntp:
 EOF
 }
 
+write_resolver_config() {
+  cat > "${TALOS_SCRATCH}/resolvers.yaml" << EOF
+---
+# Do not depend on DHCP for DNS either: the router handed out 4.4.4.4 as the backup, and it does not answer.
+# Talos asks the servers in this order and goes to the next one only on an error.
+apiVersion: v1alpha1
+kind: ResolverConfig
+nameservers:
+  - address: 1.1.1.1        # Cloudflare
+  - address: 9.9.9.10       # Quad9 non-blocking (9.9.9.9 blocks some domains)
+  - address: 208.67.222.222 # OpenDNS
+  - address: 8.8.8.8        # Google
+EOF
+}
+
 # The machine-config half of the Pi 5 `macb` NIC fix (siderolabs/sbc-raspberrypi #91). It lives here, not in a
 # `patch mc`, because every apply-config replaces the whole machine config. The why is in docs/03_operating_system.md.
 write_rpi5_patch() {
@@ -474,6 +489,7 @@ apply_to() {
     -p @"$rpatch" \
     -p @/scratch/volumes.yaml \
     -p @/scratch/time-sync.yaml \
+    -p @/scratch/resolvers.yaml \
     "${hpatch[@]}" \
     -p "$ipatch" \
     -p "$lpatch" \
@@ -566,6 +582,7 @@ write_control_plane_patch
 write_worker_patch
 write_volume_config
 write_time_sync_config
+write_resolver_config
 write_rpi5_patch
 
 if [ "$REAPPLY" = true ]; then
