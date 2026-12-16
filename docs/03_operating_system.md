@@ -110,6 +110,10 @@ are comments in `lib/shell/03c_talos_cluster_config.sh`. The decisions that shap
   out a retired server, and a node that gets one stops syncing. Netnod, Cloudflare and PTB are independent
   operators that sign their replies (NTS). Talos tries them in that order and moves on when one stops answering.
   The cost: the firewall must allow outbound TCP 4460, UDP 123 and UDP 4123, the port Netnod uses.
+- **Every node uses four fixed DNS servers.** They take priority over the ones DHCP hands out, which can include a
+  dead one. Talos asks them in order: Cloudflare, Quad9, OpenDNS, Google. The first two do not filter and tend to
+  leave a country rather than block sites there. Google comes last, because it blocks sites where a court orders
+  it. The cost: names that only the router knows do not resolve on the nodes.
 
 ## Upgrades
 
