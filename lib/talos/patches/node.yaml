@@ -1,0 +1,19 @@
+# The generated config already holds these three documents, and Talos rejects their v1alpha1 twins next to them:
+# .machine.network.hostname, .machine.install and .machine.nodeLabels.
+apiVersion: v1alpha1
+kind: HostnameConfig
+hostname: ${HOST}
+auto: "off"
+---
+apiVersion: v1alpha1
+kind: UnattendedInstallConfig
+installer:
+  image: ${INSTALLER_IMAGE}
+provisioning:
+  diskSelector:
+    match: disk.dev_path == "${INSTALL_DISK}"
+---
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+labels:
+  node.kubernetes.io/instance-type: ${NODE_TYPE}

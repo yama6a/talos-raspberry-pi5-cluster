@@ -13,6 +13,7 @@ so `03d` applies it from here.
 | `lib/shell/` | every bootstrap script (`NN_name.sh`, plus the `DANGEROUS_*` orchestrators) and the shared `common.sh` |
 | `lib/k8s/` | `nic-keeper.yaml`, the one manifest this repo applies |
 | `lib/talos/` | Image Factory schematics for node types without a custom build |
+| `lib/talos/patches/` | the machine config patches. `03c` fills each `${NAME}` placeholder and picks the files per node |
 | `docs/` | one decision doc per step (`NN_name.md`) |
 | `docs/runbooks/` | the procedures, one per decision doc, same `NN_name.md` |
 | `Makefile` | a thin dispatcher over `lib/shell/`. `make help` lists every target |

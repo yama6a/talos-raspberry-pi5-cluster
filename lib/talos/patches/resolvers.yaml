@@ -1,0 +1,9 @@
+# Do not depend on DHCP for DNS either: the router handed out 4.4.4.4 as the backup, and it does not answer.
+# Talos asks the servers in this order and goes to the next one only on an error.
+apiVersion: v1alpha1
+kind: ResolverConfig
+nameservers:
+  - address: 1.1.1.1  # Cloudflare
+  - address: 9.9.9.10  # Quad9 non-blocking (9.9.9.9 blocks some domains)
+  - address: 208.67.222.222  # OpenDNS
+  - address: 8.8.8.8  # Google

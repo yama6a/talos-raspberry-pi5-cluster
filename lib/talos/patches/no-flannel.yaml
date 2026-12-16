@@ -1,0 +1,4 @@
+# Flannel is on while its document exists.
+apiVersion: v1alpha1
+kind: KubeFlannelCNIConfig
+$patch: delete

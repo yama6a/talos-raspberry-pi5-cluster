@@ -1,0 +1,24 @@
+# KubeletConfig has no extraMounts, so its document is deleted and the kubelet stays in .machine.kubelet. Image and
+# seccomp default are restated here, since gen config set them only in the deleted document.
+machine:
+  kubelet:
+    image: ghcr.io/siderolabs/kubelet:v${KUBERNETES_VERSION}
+    defaultRuntimeSeccompProfileEnabled: true
+    # The kubelet runs in a container that sees /var/mnt read-only, so a CSI driver needs this bind.
+    # rshared makes the driver's per-volume mounts visible on the host too.
+    extraMounts:
+      - destination: /var/mnt/storage
+        type: bind
+        source: /var/mnt/storage
+        options: [bind, rshared, rw]
+    # The default GC starts at 85% of EPHEMERAL, the same point as the default imagefs eviction (15% free).
+    # GC at 75% frees space before the kubelet evicts pods. imageMaximumGCAge removes an image unused for a
+    # week, counted from kubelet start, not from the pull.
+    extraConfig:
+      imageGCHighThresholdPercent: 75  # % of EPHEMERAL used that starts image GC
+      imageGCLowThresholdPercent: 70  # % of EPHEMERAL used where image GC stops
+      imageMaximumGCAge: 168h
+---
+apiVersion: v1alpha1
+kind: KubeletConfig
+$patch: delete

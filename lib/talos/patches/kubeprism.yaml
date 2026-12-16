@@ -1,0 +1,4 @@
+# A KubePrismConfig document is what enables KubePrism.
+apiVersion: v1alpha1
+kind: KubePrismConfig
+port: 7445
