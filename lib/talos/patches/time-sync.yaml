@@ -1,0 +1,11 @@
+# Do not depend on DHCP for the time server. It bit us before: the router handed a control-plane node a retired
+# server, and its clock went 11 days without a sync.
+# useNTS needs hostnames, not IPs. NTS uses outbound TCP 4460, and Netnod answers on UDP 4123 instead of 123.
+apiVersion: v1alpha1
+kind: TimeSyncConfig
+ntp:
+  useNTS: true
+  servers:
+    - nts.netnod.se
+    - time.cloudflare.com
+    - ptbtime1.ptb.de

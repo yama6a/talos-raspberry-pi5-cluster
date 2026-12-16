@@ -74,8 +74,9 @@ Every pin lives in the committed `versions.env`, and Renovate opens PRs to bump 
 
 ## Cluster config
 
-`03c` renders the machine config from `inventory.yaml`, `versions.env` and `.env`. The reasons for each setting
-are comments in `lib/shell/03c_talos_cluster_config.sh`. The decisions that shape the cluster:
+`03c` renders the machine config from `inventory.yaml`, `versions.env` and `.env`. The settings are patches in
+`lib/talos/patches/`, with the reason for each in a comment. `03c` fills their `${NAME}` placeholders. The decisions
+that shape the cluster:
 
 - **Three control-plane nodes, all schedulable.** pi1, pi2 and tc3 run etcd and the apiserver. Three members
   give an odd etcd quorum that survives 1 failure. They still run workloads, next to the four workers.
@@ -178,7 +179,7 @@ network-heavy CNI rollout.
 | link up, but no traffic passes | a ping to the gateway, then to up to 3 recently seen LAN neighbours, then `ip link` down and up | `nic-keeper` |
 | kubelet's API sockets hang after a link bounce | `ss -K` drops them so they reconnect | `nic-keeper` |
 
-The machine-config half, a patch `03c` adds for every node of type `rpi5`:
+The machine-config half, `lib/talos/patches/rpi5.yaml`, which `03c` adds for every node of type `rpi5`:
 
 - It is part of every `apply-config`, because `apply-config` replaces the whole machine config. A separate
   `talosctl patch mc` disappears at the next reapply, `add-node` or node recovery.

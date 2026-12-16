@@ -1,0 +1,54 @@
+apiVersion: v1alpha1
+kind: KubeAPIServerConfig
+# The Talos default request is far below real use, so the scheduler overpacks the Pis until pods get
+# OOM-killed. cpu is the Talos default.
+resources:
+  requests:
+    cpu: 200m
+    memory: 2Gi
+# Go lets the heap reach twice the live size before it collects. GOMEMLIMIT collects earlier, just under the
+# 2Gi request. It counts all Go memory. At peak that is about 1.2 GiB live heap, 300 MiB fragmentation and
+# 100 MiB stacks. At 1500MiB the collector ran nonstop and took 5 cores on tc3.
+# memprofilerate=0 turns off the Go memory profiler. Go never frees its per-stack records, so they grew by
+# 7 MiB a day (golang/go#69590). Talos sets --profiling=false, so nothing reads them.
+env:
+  GOMEMLIMIT: 1900MiB
+  GODEBUG: memprofilerate=0
+# Histograms no dashboard or alert reads. A disabled metric is never recorded, so it costs no CPU or memory.
+# apiserver_request_duration_seconds stays, because a dashboard reads its _count and _sum.
+extraArgs:
+  disabled-metrics:
+    - apiserver_request_sli_duration_seconds
+    - etcd_request_duration_seconds
+    - apiserver_watch_events_dispatch_duration_seconds
+    - apiserver_response_sizes
+    - apiserver_watch_list_duration_seconds
+    - apiserver_request_body_size_bytes
+    - apiserver_storage_list_duration_seconds
+    - apiserver_watch_cache_initialization_duration_seconds
+    - apiserver_watch_cache_read_wait_seconds
+# The VIP and the control-plane IPs only. A worker serves no apiserver.
+certExtraSANs: ${CERT_SANS}
+---
+# Talos audits every request by default, mostly leases and controller reads. These rules keep writes to
+# real objects: who created, changed or deleted what. The configuration replaces the generated one whole.
+apiVersion: v1alpha1
+kind: KubeAuditPolicyConfig
+configuration:
+  apiVersion: audit.k8s.io/v1
+  kind: Policy
+  omitStages: [RequestReceived]  # one event per request instead of two
+  rules:
+    - level: None
+      verbs: [get, list, watch]  # most of the volume, and nobody reviews them
+    - level: None
+      resources:
+        - group: coordination.k8s.io
+          resources: [leases]  # leader election and kubelet heartbeats
+    - level: None
+      resources:
+        - group: ""
+          resources: [events, nodes/status, pods/status]  # controller status churn, already in metrics
+        - group: events.k8s.io
+          resources: [events]
+    - level: Metadata  # never Request or RequestResponse: those log Secret and ConfigMap contents

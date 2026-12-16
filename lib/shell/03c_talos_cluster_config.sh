@@ -25,6 +25,7 @@ EOF
 OUTDIR="${CLUSTER_DIR}" # talosctl() mounts it as /work
 # Render files, including the pull token, go to an OS temp dir mounted at /scratch. Kept after a failure.
 TALOS_SCRATCH="$(mktemp -d)"
+PATCH_DIR="${REPO_ROOT}/lib/talos/patches"
 
 CLUSTER="$CLUSTER_NAME"
 EPHEMERAL="$EPHEMERAL_SIZE"
@@ -35,8 +36,8 @@ KVER="$KUBERNETES_VERSION"
 REAPPLY=false # set by parse_args
 JOIN_ONE=""
 TARGETS=()
-REGISTRIES_BLOCK="" # set by build_registries_block
-PROXY_ENABLED=true  # set by parse_args, the inverse of PROXY_DISABLED
+PATCH_ARGS=()      # set by render_patches
+PROXY_ENABLED=true # set by parse_args, the inverse of PROXY_DISABLED
 
 # ---- functions ----
 
@@ -83,26 +84,15 @@ print_plan() {
   echo "Output:   ${OUTDIR}"
 }
 
-# Every node authenticates every ghcr.io pull, so no namespace needs imagePullSecrets. GitHub Packages accepts
-# only a classic token. It lands in the render scratch dir and the machine config, never in git.
-# A RegistryAuthConfig document, appended to both role patches.
-build_registries_block() {
+# GitHub Packages accepts only a classic token. It lands in the render scratch dir and the machine config, never
+# in git.
+report_registry_auth() {
   echo
   if [ -z "${GITHUB_GHCR_PULL_TOKEN_SECRET}" ]; then
     echo "   GITHUB_GHCR_PULL_TOKEN_SECRET is empty in .env, so no registry auth. Fine if every image is public."
-    return 0
+  else
+    echo "   ${GHCR_SERVER} auth from GITHUB_GHCR_PULL_TOKEN_SECRET goes into every node's machine config."
   fi
-  REGISTRIES_BLOCK="$(
-    cat << EOF
----
-apiVersion: v1alpha1
-kind: RegistryAuthConfig
-name: ${GHCR_SERVER}
-username: ${GHCR_USER}
-password: ${GITHUB_GHCR_PULL_TOKEN_SECRET}
-EOF
-  )"
-  echo "   ${GHCR_SERVER} auth from GITHUB_GHCR_PULL_TOKEN_SECRET goes into every node's machine config."
 }
 
 # The cluster PKI: generated once and never rotated, so the cluster identity survives every re-run.
@@ -149,256 +139,6 @@ render_base_configs() {
 set_talosconfig_endpoints() {
   talosctl config endpoint "${CP_IPS[@]}"
   talosctl config node "${CP_IPS[0]}"
-}
-
-# Talos refuses a v1alpha1 field that a typed document also covers, so each setting goes where 1.14 wants it:
-# the typed document when gen config emits one, the v1alpha1 document for what has none (etcd, the VIP).
-# The kubelet is the exception: KubeletConfig has no extraMounts, so its document is deleted and the kubelet
-# stays in .machine.kubelet. Image and seccomp default are restated there, since gen config set them only in
-# the deleted document.
-kubelet_block() {
-  cat << EOF
-  kubelet:
-    image: ghcr.io/siderolabs/kubelet:v${KVER}
-    defaultRuntimeSeccompProfileEnabled: true
-    # The kubelet runs in a container that sees /var/mnt read-only, so a CSI driver needs this bind.
-    # rshared makes the driver's per-volume mounts visible on the host too.
-    extraMounts:
-      - destination: /var/mnt/storage
-        type: bind
-        source: /var/mnt/storage
-        options: [bind, rshared, rw]
-    # The default GC starts at 85% of EPHEMERAL, the same point as the default imagefs eviction (15% free).
-    # GC at 75% frees space before the kubelet evicts pods. imageMaximumGCAge removes an image unused for a
-    # week, counted from kubelet start, not from the pull.
-    extraConfig:
-      imageGCHighThresholdPercent: 75    # % of EPHEMERAL used that starts image GC
-      imageGCLowThresholdPercent: 70     # % of EPHEMERAL used where image GC stops
-      imageMaximumGCAge: 168h
-EOF
-}
-
-# certSANs name the VIP and the control-plane IPs only. A worker serves no apiserver.
-write_control_plane_patch() {
-  local certsans cni_doc=""
-  certsans="$(printf '  - %s\n' "${VIP}" "${CP_IPS[@]}")"
-  # From DISABLE_FLANNEL_AND_KUBE_PROXY: none leaves the CNI to you, flannel keeps Talos' own. Flannel is on
-  # while its document exists.
-  if [ "${CNI_NAME}" = none ]; then
-    cni_doc="$(printf '%s\n' '---' 'apiVersion: v1alpha1' 'kind: KubeFlannelCNIConfig' '$patch: delete')"
-  fi
-  cat > "${TALOS_SCRATCH}/cp-patch.yaml" << EOF
-machine:
-$(kubelet_block)
-  network:
-    interfaces:
-      - interface: ${IFACE}
-        dhcp: true
-        vip:
-          ip: ${VIP}
-cluster:
-  # At the defaults, a cold boot saturates the one NVMe, etcd fsyncs stall past a second, and followers call
-  # needless elections that lag every watch. Raised 5x, election still 10x heartbeat.
-  etcd:
-    extraArgs:
-      heartbeat-interval: "500"    # ms (etcd default 100)
-      election-timeout: "5000"     # ms (etcd default 1000)
----
-apiVersion: v1alpha1
-kind: KubeletConfig
-\$patch: delete
----
-# Workloads schedule on the control plane: drop the taint gen config puts there.
-apiVersion: v1alpha1
-kind: KubeNodeConfig
-taints:
-  node-role.kubernetes.io/control-plane:
-    \$patch: delete
----
-# A KubePrismConfig document is what enables KubePrism.
-apiVersion: v1alpha1
-kind: KubePrismConfig
-port: 7445
----
-# From DISABLE_FLANNEL_AND_KUBE_PROXY: false leaves kube-proxy to you.
-apiVersion: v1alpha1
-kind: KubeProxyConfig
-enabled: ${PROXY_ENABLED}
-${cni_doc}
----
-# Memory runs out first on the 8 GB Pis. Weighting free memory 3:1 sends pods to the node with room, instead
-# of a near-tie decided by CPU requests.
-apiVersion: v1alpha1
-kind: KubeSchedulerConfig
-config:
-  apiVersion: kubescheduler.config.k8s.io/v1
-  kind: KubeSchedulerConfiguration
-  profiles:
-    - schedulerName: default-scheduler
-      pluginConfig:
-        - name: NodeResourcesFit
-          args:
-            scoringStrategy:
-              type: LeastAllocated
-              resources:
-                - {name: cpu, weight: 1}
-                - {name: memory, weight: 3}
----
-apiVersion: v1alpha1
-kind: KubeAPIServerConfig
-# The Talos default request is far below real use, so the scheduler overpacks the Pis until pods get
-# OOM-killed. cpu is the Talos default.
-resources:
-  requests:
-    cpu: 200m
-    memory: 2Gi
-# Go lets the heap reach twice the live size before it collects. GOMEMLIMIT collects earlier, just under the
-# 2Gi request. It counts all Go memory. At peak that is about 1.2 GiB live heap, 300 MiB fragmentation and
-# 100 MiB stacks. At 1500MiB the collector ran nonstop and took 5 cores on tc3.
-# memprofilerate=0 turns off the Go memory profiler. Go never frees its per-stack records, so they grew by
-# 7 MiB a day (golang/go#69590). Talos sets --profiling=false, so nothing reads them.
-env:
-  GOMEMLIMIT: 1900MiB
-  GODEBUG: memprofilerate=0
-# Histograms no dashboard or alert reads. A disabled metric is never recorded, so it costs no CPU or memory.
-# apiserver_request_duration_seconds stays, because a dashboard reads its _count and _sum.
-extraArgs:
-  disabled-metrics:
-    - apiserver_request_sli_duration_seconds
-    - etcd_request_duration_seconds
-    - apiserver_watch_events_dispatch_duration_seconds
-    - apiserver_response_sizes
-    - apiserver_watch_list_duration_seconds
-    - apiserver_request_body_size_bytes
-    - apiserver_storage_list_duration_seconds
-    - apiserver_watch_cache_initialization_duration_seconds
-    - apiserver_watch_cache_read_wait_seconds
-certExtraSANs:
-${certsans}
----
-# Talos audits every request by default, mostly leases and controller reads. These rules keep writes to
-# real objects: who created, changed or deleted what. The configuration replaces the generated one whole.
-apiVersion: v1alpha1
-kind: KubeAuditPolicyConfig
-configuration:
-  apiVersion: audit.k8s.io/v1
-  kind: Policy
-  omitStages: [RequestReceived] # one event per request instead of two
-  rules:
-    - level: None
-      verbs: [get, list, watch] # most of the volume, and nobody reviews them
-    - level: None
-      resources:
-        - group: coordination.k8s.io
-          resources: [leases] # leader election and kubelet heartbeats
-    - level: None
-      resources:
-        - group: ""
-          resources: [events, nodes/status, pods/status] # controller status churn, already in metrics
-        - group: events.k8s.io
-          resources: [events]
-    - level: Metadata # never Request or RequestResponse: those log Secret and ConfigMap contents
-${REGISTRIES_BLOCK}
-EOF
-}
-
-# Kubelet mounts, image GC age and KubePrism only. No interfaces block: a worker carries no VIP, and its NIC
-# name depends on the firmware.
-write_worker_patch() {
-  [ "${#WORKER_HOSTS[@]}" -gt 0 ] || return 0
-  cat > "${TALOS_SCRATCH}/worker-patch.yaml" << EOF
-machine:
-$(kubelet_block)
----
-apiVersion: v1alpha1
-kind: KubeletConfig
-\$patch: delete
----
-apiVersion: v1alpha1
-kind: KubePrismConfig
-port: 7445
-${REGISTRIES_BLOCK}
-EOF
-}
-
-# Talos provisions each volume once, so renaming one on a live cluster orphans the old partition.
-# system_disk follows installDisk. Matching on transport would miss a SATA node or pick the wrong NVMe.
-# A patch, not appended: gen config already emits an EPHEMERAL VolumeConfig, and this merges into it.
-write_volume_config() {
-  cat > "${TALOS_SCRATCH}/volumes.yaml" << EOF
----
-apiVersion: v1alpha1
-kind: VolumeConfig
-name: EPHEMERAL
-provisioning:
-  diskSelector:
-    match: system_disk
-  maxSize: ${EPHEMERAL}
----
-apiVersion: v1alpha1
-kind: UserVolumeConfig
-name: storage
-provisioning:
-  diskSelector:
-    match: system_disk
-  minSize: 50GiB
-filesystem:
-  type: xfs
-EOF
-}
-
-write_time_sync_config() {
-  cat > "${TALOS_SCRATCH}/time-sync.yaml" << EOF
----
-# Do not depend on DHCP for the time server. It bit us before: the router handed a control-plane node a retired
-# server, and its clock went 11 days without a sync.
-# useNTS needs hostnames, not IPs. NTS uses outbound TCP 4460, and Netnod answers on UDP 4123 instead of 123.
-apiVersion: v1alpha1
-kind: TimeSyncConfig
-ntp:
-  useNTS: true
-  servers:
-    - nts.netnod.se
-    - time.cloudflare.com
-    - ptbtime1.ptb.de
-EOF
-}
-
-write_resolver_config() {
-  cat > "${TALOS_SCRATCH}/resolvers.yaml" << EOF
----
-# Do not depend on DHCP for DNS either: the router handed out 4.4.4.4 as the backup, and it does not answer.
-# Talos asks the servers in this order and goes to the next one only on an error.
-apiVersion: v1alpha1
-kind: ResolverConfig
-nameservers:
-  - address: 1.1.1.1        # Cloudflare
-  - address: 9.9.9.10       # Quad9 non-blocking (9.9.9.9 blocks some domains)
-  - address: 208.67.222.222 # OpenDNS
-  - address: 8.8.8.8        # Google
-EOF
-}
-
-# The machine-config half of the Pi 5 `macb` NIC fix (siderolabs/sbc-raspberrypi #91). It lives here, not in a
-# `patch mc`, because every apply-config replaces the whole machine config. The why is in docs/03_operating_system.md.
-write_rpi5_patch() {
-  local k
-  {
-    echo "---"
-    echo "apiVersion: v1alpha1"
-    echo "kind: EthernetConfig"
-    echo "name: ${IFACE}"
-    echo "rings:"
-    echo "  rx: ${RPI5_RINGS_RX}"
-    echo "  tx: ${RPI5_RINGS_TX}"
-    echo "features:"
-    for k in "${RPI5_OFFLOADS_OFF[@]}"; do echo "  ${k}: false"; done
-    echo "---"
-    echo "apiVersion: v1alpha1"
-    echo "kind: WatchdogTimerConfig"
-    echo "device: ${RPI5_WATCHDOG_DEVICE}"
-    echo "timeout: ${RPI5_WATCHDOG_TIMEOUT}"
-  } > "${TALOS_SCRATCH}/rpi5-patch.yaml"
 }
 
 # Only a maintenance node answers --insecure. After a reset the nodes reboot at their own pace, so this waits
@@ -460,41 +200,63 @@ report_hardware() {
   done
 }
 
-# The hostname goes in a HostnameConfig document (needs Talos >= 1.12). gen config already ships one, and also
-# setting machine.network.hostname fails with "static hostname is already set".
-# Install image and disk go in the generated UnattendedInstallConfig, the instance-type label in KubeNodeConfig,
-# whose labels merge with the generated ones. Their v1alpha1 twins (.machine.install, .machine.nodeLabels) are
-# rejected next to those documents.
+# render_patch <file> [NAME=value...] fills each ${NAME} in a file of PATCH_DIR and adds it to PATCH_ARGS. Dies on a
+# placeholder without a value, or the node would get the literal text.
+render_patch() {
+  local file="$1" text pair
+  shift
+  text="$(< "${PATCH_DIR}/${file}")"
+  for pair in "$@"; do
+    text="${text//"\${${pair%%=*}}"/"${pair#*=}"}"
+  done
+  [[ ! "$text" =~ \$\{[A-Z_0-9]+\} ]] || die "${file}: no value for ${BASH_REMATCH[0]}"
+  printf '%s\n' "$text" > "${TALOS_SCRATCH}/${file}"
+  PATCH_ARGS+=(-p "@/scratch/${file}")
+}
+
+# yaml_list <item...> prints ["a", "b"], so a list fits in one placeholder.
+yaml_list() {
+  local items
+  items="$(printf '"%s", ' "$@")"
+  printf '[%s]' "${items%, }"
+}
+
+# Talos refuses a v1alpha1 field that a typed document also covers, so each setting goes where 1.14 wants it: the
+# typed document when gen config emits one, the v1alpha1 document for what has none (etcd, the VIP, the kubelet).
+render_patches() {
+  local host="$1" installer offloads
+  installer="$(installer_ref_for "$host")"
+  PATCH_ARGS=()
+  render_patch kubelet.yaml KUBERNETES_VERSION="$KVER"
+  render_patch kubeprism.yaml
+  render_patch volumes.yaml EPHEMERAL_SIZE="$EPHEMERAL"
+  render_patch time-sync.yaml
+  render_patch resolvers.yaml
+  render_patch node.yaml HOST="$host" INSTALLER_IMAGE="$installer" \
+    INSTALL_DISK="${NODE_INSTALL_DISK[$host]}" NODE_TYPE="${NODE_TYPE[$host]}"
+  if [ -n "$GITHUB_GHCR_PULL_TOKEN_SECRET" ]; then
+    render_patch registry-auth.yaml GHCR_SERVER="$GHCR_SERVER" GHCR_USER="$GHCR_USER" \
+      GHCR_PULL_TOKEN="$GITHUB_GHCR_PULL_TOKEN_SECRET"
+  fi
+  if [ "${NODE_ROLE[$host]}" = controlplane ]; then
+    render_patch control-plane.yaml IFACE="$IFACE" VIP="$VIP" PROXY_ENABLED="$PROXY_ENABLED"
+    render_patch apiserver.yaml CERT_SANS="$(yaml_list "$VIP" "${CP_IPS[@]}")"
+    [ "$CNI_NAME" != none ] || render_patch no-flannel.yaml
+  fi
+  if [ "${NODE_TYPE[$host]}" = rpi5 ]; then
+    offloads="$(printf '%s: false, ' "${RPI5_OFFLOADS_OFF[@]}")"
+    render_patch rpi5.yaml IFACE="$IFACE" RINGS_RX="$RPI5_RINGS_RX" RINGS_TX="$RPI5_RINGS_TX" \
+      OFFLOADS_OFF="{${offloads%, }}" WATCHDOG_DEVICE="$RPI5_WATCHDOG_DEVICE" WATCHDOG_TIMEOUT="$RPI5_WATCHDOG_TIMEOUT"
+  fi
+}
+
+# Patches, not `patch mc` later, because every apply-config replaces the whole machine config.
 # -e is required on the secure path: gen config --force left talosconfig with no endpoints.
 apply_to() {
-  local host="$1"
+  local host="$1" ip="${NODE_IP[$1]}"
   shift
-  local ip="${NODE_IP[$host]}" base rpatch ipatch lpatch hpatch=()
-  case "${NODE_ROLE[$host]}" in
-    controlplane)
-      base="/scratch/controlplane.yaml"
-      rpatch="/scratch/cp-patch.yaml"
-      ;;
-    worker)
-      base="/scratch/worker.yaml"
-      rpatch="/scratch/worker-patch.yaml"
-      ;;
-  esac
-  ipatch="$(printf '{"apiVersion":"v1alpha1","kind":"UnattendedInstallConfig","installer":{"image":"%s"},"provisioning":{"diskSelector":{"match":"disk.dev_path == \\"%s\\""}}}' \
-    "$(installer_ref_for "$host")" "${NODE_INSTALL_DISK[$host]}")"
-  lpatch="$(printf '{"apiVersion":"v1alpha1","kind":"KubeNodeConfig","labels":{"node.kubernetes.io/instance-type":"%s"}}' \
-    "${NODE_TYPE[$host]}")"
-  [ "${NODE_TYPE[$host]}" = rpi5 ] && hpatch=(-p @/scratch/rpi5-patch.yaml)
-  talosctl apply-config -e "${ip}" -n "${ip}" -f "$base" \
-    -p @"$rpatch" \
-    -p @/scratch/volumes.yaml \
-    -p @/scratch/time-sync.yaml \
-    -p @/scratch/resolvers.yaml \
-    "${hpatch[@]}" \
-    -p "$ipatch" \
-    -p "$lpatch" \
-    -p '{"apiVersion":"v1alpha1","kind":"HostnameConfig","hostname":"'"${host}"'","auto":"off"}' \
-    "$@"
+  render_patches "$host"
+  talosctl apply-config -e "${ip}" -n "${ip}" -f "/scratch/${NODE_ROLE[$host]}.yaml" "${PATCH_ARGS[@]}" "$@"
 }
 
 # The cluster is serving, so show the dry run and ask first.
@@ -573,17 +335,11 @@ require docker
 mkdir -p "${OUTDIR}"
 parse_args "$@"
 print_plan
-build_registries_block
+report_registry_auth
 
 ensure_secrets_bundle
 render_base_configs
 set_talosconfig_endpoints
-write_control_plane_patch
-write_worker_patch
-write_volume_config
-write_time_sync_config
-write_resolver_config
-write_rpi5_patch
 
 if [ "$REAPPLY" = true ]; then
   assert_kubernetes_version

@@ -1,0 +1,6 @@
+# Every node authenticates every ghcr.io pull, so no namespace needs imagePullSecrets.
+apiVersion: v1alpha1
+kind: RegistryAuthConfig
+name: ${GHCR_SERVER}
+username: ${GHCR_USER}
+password: ${GHCR_PULL_TOKEN}

@@ -1,0 +1,19 @@
+# Talos provisions each volume once, so renaming one on a live cluster orphans the old partition.
+# system_disk follows installDisk. Matching on transport would miss a SATA node or pick the wrong NVMe.
+apiVersion: v1alpha1
+kind: VolumeConfig
+name: EPHEMERAL
+provisioning:
+  diskSelector:
+    match: system_disk
+  maxSize: ${EPHEMERAL_SIZE}
+---
+apiVersion: v1alpha1
+kind: UserVolumeConfig
+name: storage
+provisioning:
+  diskSelector:
+    match: system_disk
+  minSize: 50GiB
+filesystem:
+  type: xfs

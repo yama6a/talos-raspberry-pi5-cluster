@@ -1,0 +1,14 @@
+# The machine-config half of the Pi 5 `macb` NIC fix (siderolabs/sbc-raspberrypi #91). The why is in
+# docs/03_operating_system.md.
+apiVersion: v1alpha1
+kind: EthernetConfig
+name: ${IFACE}
+rings:
+  rx: ${RINGS_RX}
+  tx: ${RINGS_TX}
+features: ${OFFLOADS_OFF}
+---
+apiVersion: v1alpha1
+kind: WatchdogTimerConfig
+device: ${WATCHDOG_DEVICE}
+timeout: ${WATCHDOG_TIMEOUT}

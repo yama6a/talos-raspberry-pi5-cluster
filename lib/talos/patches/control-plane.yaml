@@ -1,0 +1,44 @@
+machine:
+  network:
+    interfaces:
+      - interface: ${IFACE}
+        dhcp: true
+        vip:
+          ip: ${VIP}
+cluster:
+  # At the defaults, a cold boot saturates the one NVMe, etcd fsyncs stall past a second, and followers call
+  # needless elections that lag every watch. Raised 5x, election still 10x heartbeat.
+  etcd:
+    extraArgs:
+      heartbeat-interval: "500"  # ms (etcd default 100)
+      election-timeout: "5000"  # ms (etcd default 1000)
+---
+# Workloads schedule on the control plane: drop the taint gen config puts there.
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+taints:
+  node-role.kubernetes.io/control-plane:
+    $patch: delete
+---
+# From DISABLE_FLANNEL_AND_KUBE_PROXY: false leaves kube-proxy to you.
+apiVersion: v1alpha1
+kind: KubeProxyConfig
+enabled: ${PROXY_ENABLED}
+---
+# Memory runs out first on the 8 GB Pis. Weighting free memory 3:1 sends pods to the node with room, instead
+# of a near-tie decided by CPU requests.
+apiVersion: v1alpha1
+kind: KubeSchedulerConfig
+config:
+  apiVersion: kubescheduler.config.k8s.io/v1
+  kind: KubeSchedulerConfiguration
+  profiles:
+    - schedulerName: default-scheduler
+      pluginConfig:
+        - name: NodeResourcesFit
+          args:
+            scoringStrategy:
+              type: LeastAllocated
+              resources:
+                - {name: cpu, weight: 1}
+                - {name: memory, weight: 3}
