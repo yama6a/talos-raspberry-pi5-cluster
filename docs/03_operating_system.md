@@ -106,6 +106,10 @@ are comments in `lib/shell/03c_talos_cluster_config.sh`. The decisions that shap
 - **Registry auth sits on the node.** With `GITHUB_GHCR_PULL_TOKEN_SECRET` set, every node authenticates every
   `ghcr.io` pull, so no workload needs `imagePullSecrets`. The cost: the token lives in the machine config, and
   rotating it means a new `.env` value and `make reapply-talos-config`. GHCR accepts only a classic token.
+- **Every node uses three fixed time servers.** They take priority over the ones DHCP hands out. A router can hand
+  out a retired server, and a node that gets one stops syncing. Cloudflare, Netnod and PTB are independent
+  operators that sign their replies (NTS). Talos uses one and moves on when it stops answering. The cost: the
+  firewall must allow outbound TCP 4460, UDP 123 and UDP 4123, the port Netnod uses.
 
 ## Upgrades
 
