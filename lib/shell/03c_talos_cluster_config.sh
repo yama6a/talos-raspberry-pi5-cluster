@@ -347,11 +347,12 @@ filesystem:
 EOF
 }
 
-# Set here, so a node never syncs from the time servers the router hands out over DHCP.
-# useNTS needs hostnames, not IPs. NTS uses outbound TCP 4460, and Netnod answers on UDP 4123 instead of 123.
 write_time_sync_config() {
   cat > "${TALOS_SCRATCH}/time-sync.yaml" << EOF
 ---
+# Do not depend on DHCP for the time server. It bit us before: the router handed a control-plane node a retired
+# server, and its clock went 11 days without a sync.
+# useNTS needs hostnames, not IPs. NTS uses outbound TCP 4460, and Netnod answers on UDP 4123 instead of 123.
 apiVersion: v1alpha1
 kind: TimeSyncConfig
 ntp:
