@@ -100,7 +100,7 @@ upgrades workers first for a milder reason: a failure there costs no quorum.
 ## Scheduling: a bigger node takes a bigger share
 
 `NodeResourcesFit` scores free capacity as a fraction, so nodes converge on the same percentage full. A
-ThinkCentre has 16GB and pi4 has 4GB. So a ThinkCentre ends up with about 4x the memory requests of pi4. Nothing
+ThinkCentre has 40GB and pi4 has 4GB. So a ThinkCentre ends up with about 10x the memory requests of pi4. Nothing
 balances pod count.
 
 - This is accepted. Single-replica pods are what lands on a new node, so the multi-arch check matters.

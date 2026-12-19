@@ -19,7 +19,7 @@ Seven nodes:
 | SSD        | 256GB M.2 NVMe                                         | 1                     |                                                                           |
 | PSU        | Raspberry Pi 27W USB-C PD (5.1V/5A)                    | 4                     | [raspberrypi.com](https://www.raspberrypi.com/products/27w-power-supply/) |
 | Cooling    | Pi 5 active cooler (fan + alu heatsink)                | 4                     | [raspberrypi.com](https://www.raspberrypi.com/products/active-cooler/)    |
-| x86 node   | Lenovo ThinkCentre M720q Tiny, Core i5 8th gen, 16GB   | 3                     | [lenovo.com](https://psref.lenovo.com/Product/ThinkCentre/ThinkCentre_M720q) |
+| x86 node   | Lenovo ThinkCentre M720q Tiny, Core i5 8th gen, 40GB   | 3                     | [lenovo.com](https://psref.lenovo.com/Product/ThinkCentre/ThinkCentre_M720q) |
 
 ## Compute: 4x Raspberry Pi 5
 
@@ -42,16 +42,16 @@ Seven nodes:
 |---|---|
 | CPU | Core i5 8th gen, 6 cores, 35W T-series |
 | iGPU | Intel UHD 630 (Gen9.5) |
-| Memory | 2 DDR4 SO-DIMM slots, 32GB max |
+| Memory | 2 DDR4 SO-DIMM slots. Lenovo lists 32GB as the maximum, but 40GB runs |
 | Boot drive | 2.5-inch SATA SSD in the drive bay, SATA III (6 Gb/s) |
 | Network | 1 GbE |
 | Power | external Lenovo adapter, one per box |
 
 | Node | RAM | SSD | Role |
 |---|---|---|---|
-| tc1 | 16GB | 1TB SATA | worker |
-| tc2 | 16GB | 256GB SATA | worker |
-| tc3 | 16GB | 256GB SATA | control-plane |
+| tc1 | 40GB | 1TB SATA | worker |
+| tc2 | 40GB | 256GB SATA | worker |
+| tc3 | 40GB | 256GB SATA | control-plane |
 
 - amd64, so they run a stock Talos image from the Image Factory, not the Pi build.
 - The UHD 630 iGPU does hardware video transcoding. The x86 schematic adds its driver. See
