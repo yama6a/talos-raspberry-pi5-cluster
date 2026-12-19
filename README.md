@@ -60,9 +60,9 @@ the cluster. Parts and reasons are in [docs/01_hardware.md](docs/01_hardware.md)
 | pi1, pi2 | Raspberry Pi 5, 8 GB, Crucial P310 1 TB                    | control-plane |
 | pi3      | Raspberry Pi 5, 8 GB, Crucial P310 1 TB                    | worker        |
 | pi4      | Raspberry Pi 5, 4 GB, 256 GB NVMe                          | worker        |
-| tc1      | ThinkCentre M720q, Core i5 8th gen, 16 GB, 1 TB SATA SSD   | worker        |
-| tc2      | ThinkCentre M720q, Core i5 8th gen, 16 GB, 256 GB SATA SSD | worker        |
-| tc3      | ThinkCentre M720q, Core i5 8th gen, 16 GB, 256 GB SATA SSD | control-plane |
+| tc1      | ThinkCentre M720q, Core i5 8th gen, 40 GB, 1 TB SATA SSD   | worker        |
+| tc2      | ThinkCentre M720q, Core i5 8th gen, 40 GB, 256 GB SATA SSD | worker        |
+| tc3      | ThinkCentre M720q, Core i5 8th gen, 40 GB, 256 GB SATA SSD | control-plane |
 
 | Pi part      | Choice                                       | Qty |
 |--------------|----------------------------------------------|-----|
