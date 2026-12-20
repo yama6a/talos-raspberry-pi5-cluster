@@ -13,7 +13,7 @@ The reasons behind this setup are in [06_renovate.md](../06_renovate.md).
 2. Add it as the repo secret `RENOVATE_TOKEN`.
 3. Run the Renovate workflow by hand from the Actions tab. It creates the dashboard issue and opens the first PRs.
 
-Branch protection and the required checks come from `scripts/repo-settings.sh` in `yama6a/gha`. A renamed CI job
+Branch protection and the required checks come from `scripts/repo-settings.sh` in `pontiki-ab/gha`. A renamed CI job
 must be renamed there too, or `main` loses that check.
 
 ## Run it on demand
