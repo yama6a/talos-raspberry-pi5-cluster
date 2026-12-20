@@ -5,7 +5,7 @@
 ![Talos](https://img.shields.io/badge/Talos-Linux-ff7300)
 ![Kubernetes](https://img.shields.io/badge/Kubernetes-326ce5?logo=kubernetes&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)
-![Last commit](https://img.shields.io/github/last-commit/yama6a/talos-raspberry-pi5-cluster)
+![Last commit](https://img.shields.io/github/last-commit/pontiki-ab/talos-raspberry-pi5-cluster)
 
 <p align="center">
   <img src="docs/images/rackmount_0.jpeg" alt="The Raspberry Pi 5 nodes in a 10-inch rack" width="600">

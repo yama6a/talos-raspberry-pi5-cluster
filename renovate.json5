@@ -2,7 +2,7 @@
   // The shared preset holds grouping, automerge and digest pinning. The cadence is the cron in
   // .github/workflows/renovate.yaml, not a `schedule` here, so a manual run works too. See docs/06_renovate.md.
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
-  extends: ["github>yama6a/gha:default.json5"],
+  extends: ["github>pontiki-ab/gha:default.json5"],
 
   // Nothing here is packaged or templated, so every image carries a `# renovate:` comment for these managers.
   customManagers: [
