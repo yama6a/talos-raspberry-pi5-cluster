@@ -139,7 +139,7 @@ node, `03e`:
    `FORCE_DELETE_SKIP` spares pods that must not be force-killed.
 4. Upgrades, then writes the new installer image into the node's machine config. `talosctl upgrade` leaves the
    old one there. Only that field changes, so no other pending config change reaches the node.
-5. Waits for cluster health and uncordons.
+5. Uncordons, then waits for cluster health. The health check fails while any node is cordoned.
 
 - **Health is the cluster's own business.** This repo cannot know what the cluster runs, so the check is a hook.
   Left empty, nothing gates the reboot, and `03e` warns.
