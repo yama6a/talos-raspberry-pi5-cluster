@@ -76,7 +76,7 @@ node_for_ip() {
 }
 
 uncordon_node() {
-  kubectl uncordon "$1" > /dev/null 2>&1 || true # talosctl upgrade also uncordons
+  kubectl uncordon "$1" > /dev/null 2>&1 || true
   kubectl taint node "$1" node.kubernetes.io/out-of-service- > /dev/null 2>&1 || true
 }
 
@@ -110,14 +110,15 @@ upgrade_host() {
   fi
   record_installer "$host" "$installer"
 
+  # Before the health check, which waits for every node to be schedulable. talosctl removes only its own cordon.
+  uncordon_node "$node"
+  DRAINING_NODE=""
+
   say "waiting for cluster health before the next node"
   resume="Nothing is left to upgrade."
   [ -n "$after_here" ] && resume="Then resume: make upgrade-talos NODES=\"${after_here}\""
   talosctl health -n "${CP_IPS[0]}" --wait-timeout "${HEALTH_TIMEOUT}s" > /dev/null 2>&1 \
     || die "cluster not healthy after upgrading ${ip}. Stopping. Investigate. ${resume}"
-
-  uncordon_node "$node"
-  DRAINING_NODE=""
 }
 
 # talosctl upgrade leaves the stored machine config naming the old installer. Talos reads it only to install,
